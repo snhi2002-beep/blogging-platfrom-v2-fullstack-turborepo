@@ -17,7 +17,7 @@ export const createAuthController = (
             success: true,
             message: "User registered successfully",
             data,
-            meta:{
+            meta: {
                 requestId: res.locals.requestId
             }
         });
@@ -34,11 +34,12 @@ export const createAuthController = (
             success: true,
             message: "User logged successfully",
             data,
-            meta:{
+            meta: {
                 requestId: res.locals.requestId
             }
         });
-    }
+    };
+
     const forgetPassword: RequestHandler = async (req, res) => {
         const metadata: Metadata = {
             userIp: req.ip,
@@ -48,11 +49,26 @@ export const createAuthController = (
         return res.status(200).json({
             success: true,
             message: "If have account recovery email will sent",
-            meta:{
+            meta: {
                 requestId: res.locals.requestId
             }
         });
-    }
+    };
+
+    const resetPassword: RequestHandler = async (req, res) => {
+        await authService.resetPasswordUseCase(
+            req.body.token as string,
+            req.body.password as string
+        );
+
+        return res.status(200).json({
+            success: true,
+            message: "Password has been reset successfully",
+            meta: {
+                requestId: res.locals.requestId
+            }
+        });
+    };
 
     const refresh: RequestHandler = async (req, res) => {
         const metadata: Metadata = {
@@ -65,11 +81,11 @@ export const createAuthController = (
             success: true,
             message: "User refreshed successfully",
             data,
-            meta:{
+            meta: {
                 requestId: res.locals.requestId
             }
         });
-    }
+    };
 
-    return { register, login, refresh, forgetPassword };
+    return { register, login, refresh, forgetPassword, resetPassword };
 };
