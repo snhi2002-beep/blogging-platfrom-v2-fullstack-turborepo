@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { AuthRepository } from "./auth.repository.js";
 import { PasswordHash } from "../../utils/hashing.js";
 import { generateTokens } from "../../utils/tokenService.js";
@@ -8,70 +9,57 @@ import { generateResetToken } from "../../utils/tokenGenerator.js";
 import configs from "../../config/dotenv.config.js";
 
 export class AuthService {
-    constructor (
+    constructor(
         private readonly authRepository: AuthRepository
-    ){}
+    ) { }
 
-    async registerUseCase( registerInput: UserRegisterInput, metadata: Metadata ): Promise<AuthUserOutput> {
-    const { email, username, password } = registerInput;
-    const existingUser = await this.authRepository.findByEmail(email);
-    if (existingUser) throw new ApplicatioError({ code: "CRED_ERR", message: "Email alredy exists", statusCode: 400 })
-    const isUsernameValid = await this.authRepository.isUsernameAvailable(username);
-    if (!isUsernameValid) throw new ApplicatioError({ code: "CRED_ERR", message: "Username alredy exists", statusCode: 400 })
-    const userId = crypto.randomUUID();
-    const tokenId = crypto.randomUUID();
-    const passwordHash = await PasswordHash.hash(password);
-    const tokens = generateTokens(userId, tokenId);
-    const tokenHash = await PasswordHash.hash(tokens.rfToken);
-    const { user } = await this.authRepository.createWithAuthData(
-        {
-            id: userId,
-            email,
-            username,
-            passwordHash
-        },
-        "REGISTER",
-        tokenId,
-        tokenHash,
-        metadata
-    );
-    return {
-        data: this.toAuthUserOutput(user, tokens.accessToken),
-        rfToken: tokens.rfToken
-    };
-}
-
-    async loginUseCase (loginInput: UserLoginInput, metadata: Metadata): Promise<AuthUserOutput>{
-        const { email, password } = loginInput;
-        const user = await this.authRepository.findByEmail(email);
-        if (!user) throw new ApplicatioError({ code: "INVALID_CRED", message: "Invalid credentials", statusCode: 401 })
-        if (!(await PasswordHash.compare(password, user.passwordHash))) throw new ApplicatioError({ code: "INVALID_CRED", message: "Invalid credentials", statusCode: 401 })
-        const tokenId = crypto.randomUUID()
-        const tokens = generateTokens(user.id, tokenId);
-        const tokenHash = await PasswordHash.hash(tokens.rfToken)
-        const insertedToken = await this.authRepository.insertRfToken(
-            user.id,
+    async registerUseCase(registerInput: UserRegisterInput, metadata: Metadata): Promise<AuthUserOutput> {
+        const { email, username, password } = registerInput;
+        const existingUser = await this.authRepository.findByEmail(email);
+        if (existingUser) throw new ApplicatioError({ code: "CRED_ERR", message: "Email alredy exists", statusCode: 400 });
+        const isUsernameValid = await this.authRepository.isUsernameAvailable(username);
+        if (!isUsernameValid) throw new ApplicatioError({ code: "CRED_ERR", message: "Username alredy exists", statusCode: 400 });
+        const userId = crypto.randomUUID();
+        const tokenId = crypto.randomUUID();
+        const passwordHash = await PasswordHash.hash(password);
+        const tokens = generateTokens(userId, tokenId);
+        const tokenHash = await PasswordHash.hash(tokens.rfToken);
+        const { user } = await this.authRepository.createWithAuthData(
+            { id: userId, email, username, passwordHash },
+            "REGISTER",
             tokenId,
             tokenHash,
             metadata
-        )
-        if (!insertedToken) throw new ApplicatioError({ code: "TOKEN_ERR", message: "Token insertion error", statusCode: 400 })
+        );
         return {
             data: this.toAuthUserOutput(user, tokens.accessToken),
             rfToken: tokens.rfToken
-        }
+        };
     }
 
-    async tokenRefreshUseCase (token: string, tokenId: string, metadata: Metadata): Promise<RefreshUserOutput> {
+    async loginUseCase(loginInput: UserLoginInput, metadata: Metadata): Promise<AuthUserOutput> {
+        const { email, password } = loginInput;
+        const user = await this.authRepository.findByEmail(email);
+        if (!user) throw new ApplicatioError({ code: "INVALID_CRED", message: "Invalid credentials", statusCode: 401 });
+        if (!(await PasswordHash.compare(password, user.passwordHash))) throw new ApplicatioError({ code: "INVALID_CRED", message: "Invalid credentials", statusCode: 401 });
+        const tokenId = crypto.randomUUID();
+        const tokens = generateTokens(user.id, tokenId);
+        const tokenHash = await PasswordHash.hash(tokens.rfToken);
+        const insertedToken = await this.authRepository.insertRfToken(user.id, tokenId, tokenHash, metadata);
+        if (!insertedToken) throw new ApplicatioError({ code: "TOKEN_ERR", message: "Token insertion error", statusCode: 400 });
+        return {
+            data: this.toAuthUserOutput(user, tokens.accessToken),
+            rfToken: tokens.rfToken
+        };
+    }
+
+    async tokenRefreshUseCase(token: string, tokenId: string, metadata: Metadata): Promise<RefreshUserOutput> {
         const tokenFromDB = await this.authRepository.findTokenById(tokenId);
-        if(!tokenFromDB || tokenFromDB.revokedAt !== null) throw new Error("Token error");
-        if(!await PasswordHash.compare(token, tokenFromDB.tokenHash)) throw new Error("Token error");
+        if (!tokenFromDB || tokenFromDB.revokedAt !== null) throw new Error("Token error");
+        if (!await PasswordHash.compare(token, tokenFromDB.tokenHash)) throw new Error("Token error");
         const tokens = generateTokens(tokenFromDB.userId, tokenId);
-        const tokenHash = await PasswordHash.hash(tokens.rfToken)
-        const insertedToken = await this.authRepository.updateTokenById(
-            tokenId,
-            tokenHash
-        )
+        const tokenHash = await PasswordHash.hash(tokens.rfToken);
+        const insertedToken = await this.authRepository.updateTokenById(tokenId, tokenHash);
         if (!insertedToken) throw new Error("Token insertion failed");
         return {
             data: {
@@ -80,23 +68,54 @@ export class AuthService {
                 expiresIn: 900
             },
             rfToken: tokens.rfToken
-        }
-
+        };
     }
 
-    async forgotPasswordUseCase (email: string, metadata: Metadata): Promise<void> {
+    async forgotPasswordUseCase(email: string, _metadata: Metadata): Promise<void> {
         const user = await this.authRepository.findByEmail(email);
         if (!user) return;
+
         const { token, tokenHash } = generateResetToken();
         const resetToken = await this.authRepository.insertRestToken(user.id, tokenHash);
-        if(!resetToken) return;
-        const resetBase64 = Buffer.from(token, 'utf8').toString('base64');
-        const resetLink = `${configs.frontend_reset_url}?token=${resetBase64}`
-        // todo: need to send link
-        console.log(resetLink);
+        if (!resetToken) return;
+
+        const encodedToken = Buffer.from(token, "utf8").toString("base64url");
+        const resetLink = `${configs.frontend_reset_url}?token=${encodeURIComponent(encodedToken)}`;
+
+        // TODO: publish the reset link through the email outbox. Never log reset tokens in production.
+        if (configs.app_environment !== "production") {
+            console.info("Password reset link generated.");
+        }
     }
 
-    private toAuthUserOutput(user: User, accessToken: string): AuthData{
+    async resetPasswordUseCase(encodedToken: string, newPassword: string): Promise<void> {
+        const invalidTokenError = () => new ApplicatioError({
+            code: "INVALID_RESET_TOKEN",
+            message: "The password reset link is invalid or has expired",
+            statusCode: 400
+        });
+
+        let rawToken: string;
+        try {
+            rawToken = Buffer.from(encodedToken, "base64url").toString("utf8");
+        } catch {
+            throw invalidTokenError();
+        }
+
+        if (!/^[a-f0-9]{64}$/i.test(rawToken)) {
+            throw invalidTokenError();
+        }
+
+        const tokenHash = createHash("sha256").update(rawToken).digest("hex");
+        const passwordHash = await PasswordHash.hash(newPassword);
+        const reset = await this.authRepository.resetPassword(tokenHash, passwordHash);
+
+        if (!reset) {
+            throw invalidTokenError();
+        }
+    }
+
+    private toAuthUserOutput(user: User, accessToken: string): AuthData {
         return {
             id: user.id,
             username: user.username,
@@ -107,6 +126,6 @@ export class AuthService {
                 accessToken,
                 expiresIn: 900
             }
-        }
+        };
     }
 }
