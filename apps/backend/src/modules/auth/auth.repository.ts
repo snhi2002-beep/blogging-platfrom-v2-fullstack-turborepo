@@ -1,5 +1,5 @@
 import type { User, RfTokens, ResetToken } from "../../../generated/prisma/client.js";
-import { Metadata } from "./auth.types.js";
+import type { Metadata } from "./auth.types.js";
 
 export type UserCreateInput = {
   id: string;
@@ -11,7 +11,7 @@ export type UserCreateInput = {
 export interface AuthRepository {
   findByEmail(email: string): Promise<User | null>;
   findById(id: string): Promise<User | null>;
-  isUsernameAvailable(username: string): Promise<Boolean>;
+  isUsernameAvailable(username: string): Promise<boolean>;
   create(data: UserCreateInput): Promise<User>;
   insertRfToken(
     userId: string,
@@ -24,7 +24,7 @@ export interface AuthRepository {
   createWithAuthData(
     data: UserCreateInput,
     eventType: string,
-    tokenID: string,
+    tokenId: string,
     tokenHash: string,
     metadata: Metadata,
   ): Promise<{
@@ -32,4 +32,5 @@ export interface AuthRepository {
     refreshToken: RfTokens;
   }>;
   insertRestToken(userId: string, tokenHash: string): Promise<ResetToken>;
+  resetPassword(tokenHash: string, passwordHash: string): Promise<boolean>;
 }
