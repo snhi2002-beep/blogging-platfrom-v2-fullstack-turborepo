@@ -84,7 +84,7 @@ export class AuthService {
 
         // TODO: publish the reset link through the email outbox. Never log reset tokens in production.
         if (configs.app_environment !== "production") {
-            console.info("Password reset link generated.");
+            console.info("Password reset link (development only):", resetLink);
         }
     }
 
@@ -95,14 +95,15 @@ export class AuthService {
             statusCode: 400
         });
 
-        let rawToken: string;
-        try {
-            rawToken = Buffer.from(encodedToken, "base64url").toString("utf8");
-        } catch {
+        if (!/^[A-Za-z0-9_-]{86}$/.test(encodedToken)) {
             throw invalidTokenError();
         }
 
-        if (!/^[a-f0-9]{64}$/i.test(rawToken)) {
+        const rawToken = Buffer.from(encodedToken, "base64url").toString("utf8");
+        if (
+            !/^[a-f0-9]{64}$/i.test(rawToken) ||
+            Buffer.from(rawToken, "utf8").toString("base64url") !== encodedToken
+        ) {
             throw invalidTokenError();
         }
 
